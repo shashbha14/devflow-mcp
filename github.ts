@@ -6,7 +6,7 @@ type GitHubIssue = {
   html_url: string;
   body?: string | null;
   pull_request?: {
-  url: string | null;
+   url: string | null;
 };
   labels: Array<
     | string
@@ -70,5 +70,5 @@ async function fetchAirflowIssues(label?: string) {
   }
 }
 
-const label = process.argv[2];
+const label = process.argv[2]?.trim() || undefined;
 fetchAirflowIssues(label);
