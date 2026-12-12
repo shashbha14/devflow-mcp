@@ -1,0 +1,153 @@
+import { Octokit } from "octokit";
+import { fetchOpenIssues, type GitHubIssue } from "./issueService.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import * as z from "zod/v4";
+
+const server = new McpServer({
+  name: "devflow-mcp",
+  version: "1.0.0",
+});
+const octokit = new Octokit();
+
+server.registerTool(
+  "search_issues",
+  {
+    description: "Search open Apache Airflow GitHub issues by label or keyword",
+   inputSchema: {
+  label: z.string().optional(),
+  keyword: z.string().optional(),
+},
+  },
+  async ({ label, keyword }) => {
+    try {
+      const issues = await fetchOpenIssues(
+        async (page, issueLabel) => {
+          const response = await octokit.rest.issues.listForRepo({
+            owner: "apache",
+            repo: "airflow",
+            state: "open",
+            per_page: 10,
+            page,
+            ...(issueLabel ? { labels: issueLabel } : {}),
+          });
+
+          return response.data as GitHubIssue[];
+        },
+        label
+      );
+
+      const filteredIssues = keyword
+        ? issues.filter(issue =>
+            `${issue.title} ${issue.body ?? ""}`
+              .toLowerCase()
+              .includes(keyword.toLowerCase())
+          )
+        : issues;
+
+      const result = filteredIssues.map(issue => {
+        const labels = issue.labels.map(item =>
+          typeof item === "string" ? item : item.name
+        );
+
+        return `#${issue.number}: ${issue.title}
+URL: ${issue.html_url}
+Labels: ${labels.join(", ")}`;
+      });
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: result.length
+              ? result.join("\n\n")
+              : "No matching issues found.",
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text: error instanceof Error ? error.message : "GitHub API request failed",
+          },
+        ],
+      };
+    }
+  }
+);
+server.registerTool(
+  "get_issue_details",
+  {
+    description: "Get complete details of a GitHub issue",
+    inputSchema: {
+      issue_number: z.number().int().positive(),
+    },
+  },
+  async ({ issue_number }) => {
+    try {
+      const response = await octokit.rest.issues.get({
+        owner: "apache",
+        repo: "airflow",
+        issue_number,
+      });
+
+      const issue = response.data;
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Issue #${issue.number}
+Title: ${issue.title}
+State: ${issue.state}
+URL: ${issue.html_url}
+Description: ${issue.body ?? "No description"}
+Labels: ${issue.labels.map(label =>
+              typeof label === "string" ? label : label.name
+            ).join(", ")}`,
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text: error instanceof Error ? error.message : "GitHub API request failed",
+          },
+        ],
+      };
+    }
+  }
+);
+
+// First MCP tool
+server.registerTool(
+  "devflow_status",
+  {
+    description: "Check whether DevFlow MCP server is running",
+    inputSchema: z.object({}),
+  },
+  async () => ({
+    content: [
+      {
+        type: "text",
+        text: "DevFlow MCP server is running successfully!",
+      },
+    ],
+  })
+);
+
+async function main() {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch((error) => {
+  console.error("MCP server failed:", error);
+  process.exit(1);
+});

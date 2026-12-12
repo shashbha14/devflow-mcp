@@ -25,6 +25,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "octokit": "^5.0.7"
+    "@modelcontextprotocol/server": "^2.5.0",
+    "octokit": "^5.0.7",
+    "zod": "^4.6.7"
   }
 }
