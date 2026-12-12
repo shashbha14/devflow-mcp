@@ -124,6 +124,47 @@ Labels: ${issue.labels.map(label =>
     }
   }
 );
+server.registerTool(
+  "list_repositories",
+  {
+    description: "List repositories from the Apache GitHub organization",
+    inputSchema: {},
+  },
+  async () => {
+    try {
+      const response = await octokit.rest.repos.listForOrg({
+        org: "apache",
+        per_page: 20,
+        sort: "updated",
+      });
+
+      const repositories = response.data.map(repo =>
+        `${repo.full_name} - ${repo.description ?? "No description"}`
+      );
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: repositories.join("\n"),
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text: error instanceof Error
+              ? error.message
+              : "Failed to fetch repositories",
+          },
+        ],
+      };
+    }
+  }
+);
 
 // First MCP tool
 server.registerTool(
