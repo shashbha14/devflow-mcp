@@ -25,7 +25,10 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@modelcontextprotocol/server": "^2.5.0",
+    "dotenv": "^18.0.10",
+    "groq-sdk": "^1.6.0",
     "octokit": "^5.0.7",
     "zod": "^4.6.7"
   }

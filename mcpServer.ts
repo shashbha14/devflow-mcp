@@ -1,8 +1,10 @@
+import { analyzeWithGroq } from "./groq.js";
 import { Octokit } from "octokit";
 import { fetchOpenIssues, type GitHubIssue } from "./issueService.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
+
 
 const server = new McpServer({
   name: "devflow-mcp",
@@ -124,6 +126,74 @@ Labels: ${issue.labels.map(label =>
     }
   }
 );
+
+server.registerTool(
+  "analyze_issue",
+  {
+    description:
+      "Analyze an Apache Airflow GitHub issue using AI and suggest possible root causes, debugging steps, and solutions.",
+    inputSchema: {
+      issue_number: z.number().int().positive(),
+    },
+  },
+  async ({ issue_number }) => {
+    try {
+      // Fetch the actual GitHub issue
+      const response = await octokit.rest.issues.get({
+        owner: "apache",
+        repo: "airflow",
+        issue_number,
+      });
+
+      const issue = response.data;
+
+      // Prepare issue information for AI
+      const issueText = `
+GitHub Issue: #${issue.number}
+Title: ${issue.title}
+URL: ${issue.html_url}
+State: ${issue.state}
+Labels: ${issue.labels.map(label =>
+  typeof label === "string" ? label : label.name
+).join(", ")}
+
+Description:
+${issue.body ?? "No description provided."}
+`;
+
+      // Ask Groq AI to analyze the issue
+      const analysis = await analyzeWithGroq(issueText);
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `AI Analysis of Issue #${issue.number}
+
+Title: ${issue.title}
+URL: ${issue.html_url}
+
+${analysis}`,
+          },
+        ],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text:
+              error instanceof Error
+                ? error.message
+                : "Failed to analyze GitHub issue",
+          },
+        ],
+      };
+    }
+  }
+);
+
 server.registerTool(
   "list_repositories",
   {
