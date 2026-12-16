@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { generatePatchProposal } from "./groq.js";
 import { analyzeWithGroq } from "./groq.js";
 import { Octokit } from "octokit";
 import { fetchOpenIssues, type GitHubIssue } from "./issueService.js";
@@ -235,6 +237,194 @@ server.registerTool(
     }
   }
 );
+
+server.registerTool(
+  "search_repository_code",
+  {
+    description: "Find and retrieve relevant source files from the Apache Airflow repository",
+    inputSchema: {
+      keyword: z.string().min(2),
+    },
+  },
+  async ({ keyword }) => {
+    try {
+      const treeResponse = await octokit.rest.git.getTree({
+        owner: "apache",
+        repo: "airflow",
+        tree_sha: "main",
+        recursive: "1",
+      });
+
+      const extensions = [".py", ".ts", ".js", ".java", ".sql"];
+
+      const matchingFiles = treeResponse.data.tree
+        .filter(item =>
+          item.type === "blob" &&
+          item.path &&
+          extensions.some(ext => item.path!.endsWith(ext)) &&
+          item.path!.toLowerCase().includes(keyword.toLowerCase())
+        )
+        .slice(0, 3);
+
+      if (matchingFiles.length === 0) {
+        return {
+          content: [{
+            type: "text" as const,
+            text: `No source files found with "${keyword}" in their file path.`,
+          }],
+        };
+      }
+
+      const results = [];
+
+      for (const file of matchingFiles) {
+        if (!file.sha || !file.path) continue;
+
+        const blob = await octokit.rest.git.getBlob({
+          owner: "apache",
+          repo: "airflow",
+          file_sha: file.sha,
+        });
+
+        const sourceCode = Buffer
+          .from(blob.data.content, "base64")
+          .toString("utf-8");
+
+        results.push(
+          `FILE: ${file.path}\n\n${sourceCode.slice(0, 5000)}`
+        );
+      }
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: results.join("\n\n--- FILE SEPARATOR ---\n\n"),
+        }],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [{
+          type: "text" as const,
+          text: error instanceof Error
+            ? error.message
+            : "Repository code search failed",
+        }],
+      };
+    }
+  }
+);
+
+server.registerTool(
+  "propose_fix",
+  {
+    description:
+      "Analyze a GitHub issue and generate an AI-powered code fix proposal",
+    inputSchema: {
+      issue_number: z.number().int().positive(),
+      file_keyword: z.string().min(2),
+    },
+  },
+  async ({ issue_number, file_keyword }) => {
+    try {
+      // 1. Fetch the GitHub issue
+      const issueResponse = await octokit.rest.issues.get({
+        owner: "apache",
+        repo: "airflow",
+        issue_number,
+      });
+
+      const issue = issueResponse.data;
+
+      const issueText = `
+Issue #${issue.number}: ${issue.title}
+URL: ${issue.html_url}
+State: ${issue.state}
+Labels: ${issue.labels.map(label =>
+  typeof label === "string" ? label : label.name
+).join(", ")}
+
+Description:
+${issue.body ?? "No description provided."}
+`;
+
+      // 2. Find relevant source files by file path
+      const treeResponse = await octokit.rest.git.getTree({
+        owner: "apache",
+        repo: "airflow",
+        tree_sha: "main",
+        recursive: "1",
+      });
+
+      const extensions = [".py", ".ts", ".js", ".java", ".sql"];
+
+      const matchingFiles = treeResponse.data.tree
+        .filter(
+          item =>
+            item.type === "blob" &&
+            item.path &&
+            extensions.some(ext => item.path!.endsWith(ext)) &&
+            item.path!.toLowerCase().includes(file_keyword.toLowerCase())
+        )
+        .slice(0, 3);
+
+      if (matchingFiles.length === 0) {
+        return {
+          content: [{
+            type: "text" as const,
+            text: `No source files found for keyword: ${file_keyword}`,
+          }],
+        };
+      }
+
+      // 3. Retrieve source code
+      const codeFiles: string[] = [];
+
+      for (const file of matchingFiles) {
+        if (!file.sha || !file.path) continue;
+
+        const blob = await octokit.rest.git.getBlob({
+          owner: "apache",
+          repo: "airflow",
+          file_sha: file.sha,
+        });
+
+        const sourceCode = Buffer
+          .from(blob.data.content, "base64")
+          .toString("utf-8");
+
+        codeFiles.push(
+          `FILE: ${file.path}\n${sourceCode.slice(0, 5000)}`
+        );
+      }
+
+      // 4. Ask Groq AI to propose a fix
+      const proposal = await generatePatchProposal(
+        issueText,
+        codeFiles.join("\n\n--- FILE SEPARATOR ---\n\n")
+      );
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: proposal,
+        }],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [{
+          type: "text" as const,
+          text: error instanceof Error
+            ? error.message
+            : "Failed to generate fix proposal",
+        }],
+      };
+    }
+  }
+);
+
+
 
 // First MCP tool
 server.registerTool(

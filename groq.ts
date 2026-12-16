@@ -37,3 +37,41 @@ Explain:
 
   return response.choices[0]?.message?.content ?? "No analysis generated.";
 }
+
+export async function generatePatchProposal(
+  issueText: string,
+  codeContext: string
+) {
+  const response = await groq.chat.completions.create({
+    model: "openai/gpt-oss-20b",
+    messages: [
+      {
+        role: "system",
+        content: `You are a senior software engineer contributing to Apache Airflow.
+Analyze the issue and supplied source code.
+Never invent files, functions, or APIs.
+If the context is insufficient, clearly say so.
+Do not claim that a proposed patch has been tested.
+Suggest a minimal, safe code change.`
+      },
+      {
+        role: "user",
+        content: `GitHub Issue:
+${issueText}
+
+Relevant source code:
+${codeContext}
+
+Provide:
+1. Likely affected files and functions.
+2. Root cause based on the supplied code.
+3. Proposed solution.
+4. A unified diff patch proposal.
+5. Tests that should be added or updated.`
+      }
+    ],
+    temperature: 0.2,
+  });
+
+  return response.choices[0]?.message?.content ?? "No patch proposal generated.";
+}
