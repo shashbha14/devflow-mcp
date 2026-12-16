@@ -1,21 +1,20 @@
 # DevFlow MCP — AI-Powered GitHub Developer Assistant
 
-DevFlow MCP is an AI-powered GitHub Developer Assistant built with TypeScript, Node.js, and the Model Context Protocol (MCP). It helps developers discover GitHub issues, retrieve issue details, and understand potential root causes and debugging approaches using AI.
+DevFlow MCP is an AI-powered GitHub Developer Assistant built using TypeScript, Node.js, the Model Context Protocol (MCP), and Groq AI.
 
-## Overview
+It helps developers discover GitHub issues, retrieve issue details, explore relevant repository source files, and generate AI-powered issue analyses and code-fix proposals.
 
-DevFlow MCP connects the GitHub REST API with an AI model through MCP tools. It currently integrates with the Apache GitHub organization and uses Groq AI to analyze real GitHub issues.
-
-The goal is to make issue investigation faster by providing developers with structured explanations, possible root causes, debugging steps, and suggested solutions.
+The project currently integrates with the Apache GitHub organization, using Apache Airflow as the primary repository for issue investigation and source-file retrieval.
 
 ## Features
 
-- **GitHub Issue Search:** Search open Apache Airflow issues by label or keyword.
-- **Issue Details:** Retrieve complete issue information, including title, description, labels, state, and URL.
+- **GitHub Issue Search:** Search open Apache Airflow issues using labels and keywords.
+- **Issue Details:** Retrieve issue descriptions, labels, state, and GitHub URLs.
 - **Repository Listing:** Fetch repositories from the Apache GitHub organization.
 - **AI-Powered Issue Analysis:** Analyze real GitHub issues using Groq AI.
-- **Root Cause Suggestions:** Generate possible explanations for reported issues.
-- **Debugging Guidance:** Get structured debugging steps and potential solutions.
+- **Root Cause Analysis:** Generate possible root causes and debugging approaches.
+- **Repository Source Retrieval:** Find source files by matching keywords in file paths and retrieve their contents.
+- **AI Code-Fix Proposals:** Generate suggested code changes and unified diff proposals using issue details and retrieved source context.
 - **Pagination:** Fetch issues across multiple pages with bounded API requests.
 - **Error Handling:** Handle GitHub API and AI request errors.
 - **Automated Testing:** Validate issue fetching and pagination logic using Vitest.
@@ -23,28 +22,69 @@ The goal is to make issue investigation faster by providing developers with stru
 
 ## MCP Tools
 
-DevFlow currently exposes five MCP tools:
+DevFlow currently exposes seven MCP tools:
 
 | Tool | Description |
 |---|---|
 | `search_issues` | Search open Apache Airflow issues by label or keyword. |
-| `get_issue_details` | Retrieve complete details of a GitHub issue. |
+| `get_issue_details` | Retrieve details of a specific GitHub issue. |
 | `list_repositories` | List repositories from the Apache organization. |
 | `devflow_status` | Check whether the MCP server is running. |
-| `analyze_issue` | Fetch a GitHub issue and generate AI-powered analysis. |
+| `analyze_issue` | Generate AI-powered analysis of a GitHub issue. |
+| `search_repository_code` | Find source files using file-path keyword matching and retrieve their contents. |
+| `propose_fix` | Generate an AI-powered code-fix proposal using issue details and retrieved source context. |
 
-## AI Analysis Workflow
+## AI-Powered Issue Analysis
 
 1. The developer provides a GitHub issue number.
 2. DevFlow fetches the actual issue using the GitHub REST API.
-3. The issue title, description, labels, and URL are passed to Groq AI.
+3. Issue details are passed to Groq AI.
 4. The AI generates a structured analysis containing:
    - Issue explanation
    - Possible root causes
    - Debugging steps
    - Suggested solutions
 
-AI-generated suggestions are hypotheses and should be validated against the actual codebase.
+## AI-Powered Code-Fix Proposal Workflow
+
+1. The developer provides a GitHub issue number and a source-file keyword.
+2. DevFlow retrieves the issue details from GitHub.
+3. Relevant source files are located using repository file-path matching.
+4. Source code and issue context are passed to Groq AI.
+5. The AI generates:
+   - Potentially affected files and functions
+   - Root cause hypotheses
+   - Proposed solution
+   - Unified diff patch proposal
+   - Suggested tests
+
+**Important:** Generated patches are proposals only. They are not automatically applied, committed, or tested against the target repository. All suggestions require developer review and validation.
+
+## Architecture
+
+```text
+             Developer / MCP Client
+                       |
+                       v
+                  MCP Server
+                       |
+          +------------+------------+
+          |                         |
+          v                         v
+      GitHub API                 Groq AI
+      (Octokit)                   (LLM)
+          |                         |
+     +----+------+                  |
+     |           |                  |
+     v           v                  v
+ Issue Search  Repository       AI Analysis
+ Issue Details Source Retrieval  Fix Proposals
+     |           |                  |
+     +-----------+------------------+
+                       |
+                       v
+                Structured Results
+```
 
 ## Tech Stack
 
@@ -58,29 +98,6 @@ AI-generated suggestions are hypotheses and should be validated against the actu
 - **Testing:** Vitest
 - **Environment Management:** dotenv
 - **CI/CD:** GitHub Actions
-
-## Architecture
-
-```text
-Developer / MCP Client
-        |
-        v
-    MCP Server
-        |
-        +-------------------+
-        |                   |
-        v                   v
-   GitHub API             Groq AI
-   (Octokit)              (LLM)
-        |                   |
-        v                   v
-  Issue Details       AI Analysis
-        |                   |
-        +---------+---------+
-                  |
-                  v
-           Structured Result
-```
 
 ## Getting Started
 
@@ -121,10 +138,13 @@ npx tsx github.ts
 npx tsx mcpServer.ts
 ```
 
-You can also connect the server through MCP Inspector using STDIO transport:
+### 6. Connect using MCP Inspector
 
-- Command: `npx`
-- Arguments: `tsx mcpServer.ts`
+Use STDIO transport with the following configuration:
+
+- **Command:** `npx`
+- **Arguments:** `tsx mcpServer.ts`
+- **Working directory:** Project root
 
 ## Testing
 
@@ -154,8 +174,10 @@ devflow-mcp/
 ├── groq.ts
 ├── mcpServer.ts
 ├── package.json
+├── package-lock.json
 ├── tsconfig.json
 ├── README.md
+├── LICENSE
 └── .gitignore
 ```
 
@@ -167,20 +189,30 @@ devflow-mcp/
 - [x] Label and keyword filtering
 - [x] Pagination and issue filtering
 - [x] MCP server implementation
-- [x] Five MCP tools
+- [x] Seven MCP tools
 - [x] Groq AI integration
-- [x] AI-powered GitHub issue analysis
+- [x] AI-powered issue analysis
+- [x] Repository source-file retrieval
+- [x] AI-generated code-fix proposals
 - [x] Automated tests
 - [x] GitHub Actions CI
 
+## Current Limitations
+
+- Repository source retrieval currently matches keywords in file paths, not arbitrary code contents.
+- AI-generated root causes and patches may be inaccurate and require developer verification.
+- Generated patches are not automatically applied or tested.
+- Branch creation and pull request creation are not implemented.
+
 ## Future Enhancements
 
-- Repository-level source code search
-- Identify potentially affected files
-- Generate code patch proposals
-- Automated test recommendations
-- Human-approved branch and pull request creation
+- Semantic code search across repository contents
+- Improved affected-file identification
+- Automated patch validation and test execution
+- Human-approved branch creation and pull request workflows
+- Support for additional GitHub repositories
 
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
