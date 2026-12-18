@@ -48,7 +48,8 @@ describe("fetchOpenIssues", () => {
     expect(result).toHaveLength(11);
     expect(fetchPage).toHaveBeenCalledTimes(2);
   });
-    it("should stop fetching when a page has fewer than 10 issues", async () => {
+
+  it("should stop fetching when a page has fewer than 10 issues", async () => {
     const fetchPage = vi.fn().mockResolvedValue([
       createIssue(1),
       createIssue(2),
@@ -68,5 +69,64 @@ describe("fetchOpenIssues", () => {
     await expect(fetchOpenIssues(fetchPage)).rejects.toThrow(
       "GitHub API failed"
     );
+  });
+
+  it("should return empty array when maxPages is 0", async () => {
+    const fetchPage = vi.fn();
+
+    const result = await fetchOpenIssues(fetchPage, undefined, 10, 0);
+
+    expect(result).toEqual([]);
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it("should throw when perPage is not a positive integer", async () => {
+    const fetchPage = vi.fn();
+
+    await expect(fetchOpenIssues(fetchPage, undefined, 0)).rejects.toThrow(
+      "perPage must be a positive integer"
+    );
+
+    await expect(fetchOpenIssues(fetchPage, undefined, -5)).rejects.toThrow(
+      "perPage must be a positive integer"
+    );
+  });
+
+  it("should throw when maxPages is negative", async () => {
+    const fetchPage = vi.fn();
+
+    await expect(fetchOpenIssues(fetchPage, undefined, 10, -1)).rejects.toThrow(
+      "maxPages must be a non-negative integer"
+    );
+  });
+
+  it("should trim and normalize whitespace-only labels to undefined", async () => {
+    const fetchPage = vi.fn().mockResolvedValue([createIssue(1)]);
+
+    await fetchOpenIssues(fetchPage, "   ");
+
+    expect(fetchPage).toHaveBeenCalledWith(1, undefined);
+  });
+
+  it("should trim label whitespace before passing to fetchPage", async () => {
+    const fetchPage = vi.fn().mockResolvedValue([createIssue(1)]);
+
+    await fetchOpenIssues(fetchPage, "  bug  ");
+
+    expect(fetchPage).toHaveBeenCalledWith(1, "bug");
+  });
+
+  it("should respect maxPages limit even when pages are full", async () => {
+    const fullPage = Array.from(
+      { length: 10 },
+      (_, index) => createIssue(index + 1)
+    );
+
+    const fetchPage = vi.fn().mockResolvedValue(fullPage);
+
+    const result = await fetchOpenIssues(fetchPage, undefined, 10, 2);
+
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result).toHaveLength(20);
   });
 });

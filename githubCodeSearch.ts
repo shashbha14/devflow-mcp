@@ -1,0 +1,139 @@
+import { Buffer } from "node:buffer";
+import type { Octokit } from "octokit";
+
+const SOURCE_EXTENSIONS = [".py", ".ts", ".js", ".java", ".sql", ".yaml", ".yml", ".cfg", ".ini"];
+
+export type CodeSearchResult = {
+  path: string;
+  content: string;
+};
+
+/**
+ * Search a GitHub repository's file tree by path keyword,
+ * then fetch and decode the matching source files.
+ *
+ * This walks the full repo tree and matches keywords against file paths.
+ * Good for finding files by name (e.g. "scheduler", "dag_run").
+ */
+export async function searchRepositoryFiles(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  keyword: string,
+  maxFiles = 5,
+  maxCharsPerFile = 8000
+): Promise<CodeSearchResult[]> {
+  const treeResponse = await octokit.rest.git.getTree({
+    owner,
+    repo,
+    tree_sha: "main",
+    recursive: "1",
+  });
+
+  const lowerKeyword = keyword.toLowerCase();
+
+  const matchingFiles = treeResponse.data.tree
+    .filter(item =>
+      item.type === "blob" &&
+      item.path &&
+      SOURCE_EXTENSIONS.some(ext => item.path!.endsWith(ext)) &&
+      item.path!.toLowerCase().includes(lowerKeyword)
+    )
+    .slice(0, maxFiles);
+
+  return fetchFileContents(octokit, owner, repo, matchingFiles, maxCharsPerFile);
+}
+
+/**
+ * Search a GitHub repository using GitHub's Code Search API.
+ * Searches actual file *contents*, not just file paths.
+ *
+ * Requires a GITHUB_TOKEN (unauthenticated requests are rejected).
+ * GitHub's Code Search API has a 10 requests/minute rate limit.
+ * Results only include files from the default branch of indexed repos.
+ */
+export async function searchRepositoryCode(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  query: string,
+  maxFiles = 5,
+  maxCharsPerFile = 8000
+): Promise<CodeSearchResult[]> {
+  const searchQuery = `${query} repo:${owner}/${repo}`;
+
+  const response = await octokit.rest.search.code({
+    q: searchQuery,
+    per_page: maxFiles,
+  });
+
+  const results: CodeSearchResult[] = [];
+
+  for (const item of response.data.items) {
+    if (!item.sha || !item.path) continue;
+
+    try {
+      const blob = await octokit.rest.git.getBlob({
+        owner,
+        repo,
+        file_sha: item.sha,
+      });
+
+      const sourceCode = Buffer
+        .from(blob.data.content, "base64")
+        .toString("utf-8");
+
+      results.push({
+        path: item.path,
+        content: sourceCode.slice(0, maxCharsPerFile),
+      });
+    } catch {
+      // If a single blob fetch fails (e.g. file too large), skip it
+      results.push({
+        path: item.path,
+        content: "(file content could not be retrieved)",
+      });
+    }
+  }
+
+  return results;
+}
+
+/** Fetch and decode blob contents for a list of tree items. */
+async function fetchFileContents(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  files: Array<{ sha?: string | null; path?: string }>,
+  maxCharsPerFile: number
+): Promise<CodeSearchResult[]> {
+  const results: CodeSearchResult[] = [];
+
+  for (const file of files) {
+    if (!file.sha || !file.path) continue;
+
+    const blob = await octokit.rest.git.getBlob({
+      owner,
+      repo,
+      file_sha: file.sha,
+    });
+
+    const sourceCode = Buffer
+      .from(blob.data.content, "base64")
+      .toString("utf-8");
+
+    results.push({
+      path: file.path,
+      content: sourceCode.slice(0, maxCharsPerFile),
+    });
+  }
+
+  return results;
+}
+
+/** Format code search results as a readable text block. */
+export function formatCodeResults(results: CodeSearchResult[]): string {
+  return results
+    .map(r => `FILE: ${r.path}\n\n${r.content}`)
+    .join("\n\n--- FILE SEPARATOR ---\n\n");
+}
