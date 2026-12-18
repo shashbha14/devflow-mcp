@@ -1,7 +1,12 @@
+import dotenv from "dotenv";
 import { Octokit } from "octokit";
 import { fetchOpenIssues, type GitHubIssue } from "./issueService.js";
 
-const octokit = new Octokit();
+dotenv.config();
+
+const octokit = new Octokit({
+  ...(process.env.GITHUB_TOKEN ? { auth: process.env.GITHUB_TOKEN } : {}),
+});
 
 async function main() {
   try {

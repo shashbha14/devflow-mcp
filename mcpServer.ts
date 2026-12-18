@@ -1,35 +1,47 @@
-import { Buffer } from "node:buffer";
+import dotenv from "dotenv";
 import { generatePatchProposal } from "./groq.js";
 import { analyzeWithGroq } from "./groq.js";
 import { Octokit } from "octokit";
 import { fetchOpenIssues, type GitHubIssue } from "./issueService.js";
+import { searchRepositoryFiles, searchRepositoryCode, formatCodeResults } from "./githubCodeSearch.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 
+dotenv.config();
+
+const DEFAULT_OWNER = "apache";
+const DEFAULT_REPO = "airflow";
 
 const server = new McpServer({
   name: "devflow-mcp",
   version: "1.0.0",
 });
-const octokit = new Octokit();
+const octokit = new Octokit({
+  ...(process.env.GITHUB_TOKEN ? { auth: process.env.GITHUB_TOKEN } : {}),
+});
 
 server.registerTool(
   "search_issues",
   {
-    description: "Search open Apache Airflow GitHub issues by label or keyword",
-   inputSchema: {
-  label: z.string().optional(),
-  keyword: z.string().optional(),
-},
+    description: "Search open GitHub issues by label or keyword. Defaults to apache/airflow.",
+    inputSchema: {
+      owner: z.string().optional().describe("GitHub owner or org (default: apache)"),
+      repo: z.string().optional().describe("GitHub repository name (default: airflow)"),
+      label: z.string().optional(),
+      keyword: z.string().optional(),
+    },
   },
-  async ({ label, keyword }) => {
+  async ({ owner, repo, label, keyword }) => {
+    const targetOwner = owner ?? DEFAULT_OWNER;
+    const targetRepo = repo ?? DEFAULT_REPO;
+
     try {
       const issues = await fetchOpenIssues(
         async (page, issueLabel) => {
           const response = await octokit.rest.issues.listForRepo({
-            owner: "apache",
-            repo: "airflow",
+            owner: targetOwner,
+            repo: targetRepo,
             state: "open",
             per_page: 10,
             page,
@@ -82,19 +94,22 @@ Labels: ${labels.join(", ")}`;
     }
   }
 );
+
 server.registerTool(
   "get_issue_details",
   {
-    description: "Get complete details of a GitHub issue",
+    description: "Get complete details of a GitHub issue. Defaults to apache/airflow.",
     inputSchema: {
+      owner: z.string().optional().describe("GitHub owner or org (default: apache)"),
+      repo: z.string().optional().describe("GitHub repository name (default: airflow)"),
       issue_number: z.number().int().positive(),
     },
   },
-  async ({ issue_number }) => {
+  async ({ owner, repo, issue_number }) => {
     try {
       const response = await octokit.rest.issues.get({
-        owner: "apache",
-        repo: "airflow",
+        owner: owner ?? DEFAULT_OWNER,
+        repo: repo ?? DEFAULT_REPO,
         issue_number,
       });
 
@@ -133,23 +148,23 @@ server.registerTool(
   "analyze_issue",
   {
     description:
-      "Analyze an Apache Airflow GitHub issue using AI and suggest possible root causes, debugging steps, and solutions.",
+      "Analyze a GitHub issue using AI and suggest possible root causes, debugging steps, and solutions. Defaults to apache/airflow.",
     inputSchema: {
+      owner: z.string().optional().describe("GitHub owner or org (default: apache)"),
+      repo: z.string().optional().describe("GitHub repository name (default: airflow)"),
       issue_number: z.number().int().positive(),
     },
   },
-  async ({ issue_number }) => {
+  async ({ owner, repo, issue_number }) => {
     try {
-      // Fetch the actual GitHub issue
       const response = await octokit.rest.issues.get({
-        owner: "apache",
-        repo: "airflow",
+        owner: owner ?? DEFAULT_OWNER,
+        repo: repo ?? DEFAULT_REPO,
         issue_number,
       });
 
       const issue = response.data;
 
-      // Prepare issue information for AI
       const issueText = `
 GitHub Issue: #${issue.number}
 Title: ${issue.title}
@@ -163,7 +178,6 @@ Description:
 ${issue.body ?? "No description provided."}
 `;
 
-      // Ask Groq AI to analyze the issue
       const analysis = await analyzeWithGroq(issueText);
 
       return {
@@ -199,13 +213,15 @@ ${analysis}`,
 server.registerTool(
   "list_repositories",
   {
-    description: "List repositories from the Apache GitHub organization",
-    inputSchema: {},
+    description: "List repositories from a GitHub organization. Defaults to apache.",
+    inputSchema: {
+      org: z.string().optional().describe("GitHub organization name (default: apache)"),
+    },
   },
-  async () => {
+  async ({ org }) => {
     try {
       const response = await octokit.rest.repos.listForOrg({
-        org: "apache",
+        org: org ?? DEFAULT_OWNER,
         per_page: 20,
         sort: "updated",
       });
@@ -238,67 +254,47 @@ server.registerTool(
   }
 );
 
+
 server.registerTool(
   "search_repository_code",
   {
-    description: "Find and retrieve relevant source files from the Apache Airflow repository",
+    description:
+  "Search source code or matching file paths in a GitHub repository. Defaults to apache/airflow.",
     inputSchema: {
+      owner: z.string().optional().describe("GitHub owner (default: apache)"),
+      repo: z.string().optional().describe("Repository name (default: airflow)"),
       keyword: z.string().min(2),
     },
   },
-  async ({ keyword }) => {
+  async ({ owner, repo, keyword }) => {
     try {
-      const treeResponse = await octokit.rest.git.getTree({
-        owner: "apache",
-        repo: "airflow",
-        tree_sha: "main",
-        recursive: "1",
-      });
+      const results = process.env.GITHUB_TOKEN
+        ? await searchRepositoryCode(
+            octokit,
+            owner ?? DEFAULT_OWNER,
+            repo ?? DEFAULT_REPO,
+            keyword
+          )
+        : await searchRepositoryFiles(
+            octokit,
+            owner ?? DEFAULT_OWNER,
+            repo ?? DEFAULT_REPO,
+            keyword
+          );
 
-      const extensions = [".py", ".ts", ".js", ".java", ".sql"];
-
-      const matchingFiles = treeResponse.data.tree
-        .filter(item =>
-          item.type === "blob" &&
-          item.path &&
-          extensions.some(ext => item.path!.endsWith(ext)) &&
-          item.path!.toLowerCase().includes(keyword.toLowerCase())
-        )
-        .slice(0, 3);
-
-      if (matchingFiles.length === 0) {
+      if (results.length === 0) {
         return {
           content: [{
             type: "text" as const,
-            text: `No source files found with "${keyword}" in their file path.`,
+            text: `No code matches found for "${keyword}".`,
           }],
         };
-      }
-
-      const results = [];
-
-      for (const file of matchingFiles) {
-        if (!file.sha || !file.path) continue;
-
-        const blob = await octokit.rest.git.getBlob({
-          owner: "apache",
-          repo: "airflow",
-          file_sha: file.sha,
-        });
-
-        const sourceCode = Buffer
-          .from(blob.data.content, "base64")
-          .toString("utf-8");
-
-        results.push(
-          `FILE: ${file.path}\n\n${sourceCode.slice(0, 5000)}`
-        );
       }
 
       return {
         content: [{
           type: "text" as const,
-          text: results.join("\n\n--- FILE SEPARATOR ---\n\n"),
+          text: formatCodeResults(results),
         }],
       };
     } catch (error) {
@@ -315,22 +311,28 @@ server.registerTool(
   }
 );
 
+
 server.registerTool(
   "propose_fix",
   {
     description:
-      "Analyze a GitHub issue and generate an AI-powered code fix proposal",
+      "Analyze a GitHub issue and generate an AI-powered code fix proposal. Defaults to apache/airflow.",
     inputSchema: {
+      owner: z.string().optional().describe("GitHub owner or org (default: apache)"),
+      repo: z.string().optional().describe("GitHub repository name (default: airflow)"),
       issue_number: z.number().int().positive(),
       file_keyword: z.string().min(2),
     },
   },
-  async ({ issue_number, file_keyword }) => {
+  async ({ owner, repo, issue_number, file_keyword }) => {
+    const targetOwner = owner ?? DEFAULT_OWNER;
+    const targetRepo = repo ?? DEFAULT_REPO;
+
     try {
       // 1. Fetch the GitHub issue
       const issueResponse = await octokit.rest.issues.get({
-        owner: "apache",
-        repo: "airflow",
+        owner: targetOwner,
+        repo: targetRepo,
         issue_number,
       });
 
@@ -348,27 +350,24 @@ Description:
 ${issue.body ?? "No description provided."}
 `;
 
-      // 2. Find relevant source files by file path
-      const treeResponse = await octokit.rest.git.getTree({
-        owner: "apache",
-        repo: "airflow",
-        tree_sha: "main",
-        recursive: "1",
-      });
+      // 2. Find and retrieve relevant source files
 
-      const extensions = [".py", ".ts", ".js", ".java", ".sql"];
+      // 2. Find relevant source files
+      const codeResults = process.env.GITHUB_TOKEN
+        ? await searchRepositoryCode(
+            octokit,
+            targetOwner,
+            targetRepo,
+            file_keyword
+          )
+        : await searchRepositoryFiles(
+            octokit,
+            targetOwner,
+            targetRepo,
+            file_keyword
+          );
 
-      const matchingFiles = treeResponse.data.tree
-        .filter(
-          item =>
-            item.type === "blob" &&
-            item.path &&
-            extensions.some(ext => item.path!.endsWith(ext)) &&
-            item.path!.toLowerCase().includes(file_keyword.toLowerCase())
-        )
-        .slice(0, 3);
-
-      if (matchingFiles.length === 0) {
+      if (codeResults.length === 0) {
         return {
           content: [{
             type: "text" as const,
@@ -377,31 +376,10 @@ ${issue.body ?? "No description provided."}
         };
       }
 
-      // 3. Retrieve source code
-      const codeFiles: string[] = [];
-
-      for (const file of matchingFiles) {
-        if (!file.sha || !file.path) continue;
-
-        const blob = await octokit.rest.git.getBlob({
-          owner: "apache",
-          repo: "airflow",
-          file_sha: file.sha,
-        });
-
-        const sourceCode = Buffer
-          .from(blob.data.content, "base64")
-          .toString("utf-8");
-
-        codeFiles.push(
-          `FILE: ${file.path}\n${sourceCode.slice(0, 5000)}`
-        );
-      }
-
-      // 4. Ask Groq AI to propose a fix
+      // 3. Ask Groq AI to propose a fix
       const proposal = await generatePatchProposal(
         issueText,
-        codeFiles.join("\n\n--- FILE SEPARATOR ---\n\n")
+        formatCodeResults(codeResults)
       );
 
       return {
@@ -424,19 +402,16 @@ ${issue.body ?? "No description provided."}
   }
 );
 
-
-
-// First MCP tool
 server.registerTool(
   "devflow_status",
   {
     description: "Check whether DevFlow MCP server is running",
-    inputSchema: z.object({}),
+    inputSchema: {},
   },
   async () => ({
     content: [
       {
-        type: "text",
+        type: "text" as const,
         text: "DevFlow MCP server is running successfully!",
       },
     ],
