@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import dotenv from "dotenv";
 import { generatePatchProposal } from "./groq.js";
 import { analyzeWithGroq } from "./groq.js";
@@ -349,8 +350,6 @@ Labels: ${issue.labels.map(label =>
 Description:
 ${issue.body ?? "No description provided."}
 `;
-
-      // 2. Find and retrieve relevant source files
 
       // 2. Find relevant source files
       const codeResults = process.env.GITHUB_TOKEN

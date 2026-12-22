@@ -3,6 +3,16 @@ import type { Octokit } from "octokit";
 
 const SOURCE_EXTENSIONS = [".py", ".ts", ".js", ".java", ".sql", ".yaml", ".yml", ".cfg", ".ini"];
 
+/** Fetch a repository's default branch name via the GitHub API. */
+export async function getDefaultBranch(
+  octokit: Octokit,
+  owner: string,
+  repo: string
+): Promise<string> {
+  const { data } = await octokit.rest.repos.get({ owner, repo });
+  return data.default_branch;
+}
+
 export type CodeSearchResult = {
   path: string;
   content: string;
@@ -23,10 +33,12 @@ export async function searchRepositoryFiles(
   maxFiles = 5,
   maxCharsPerFile = 8000
 ): Promise<CodeSearchResult[]> {
+  const defaultBranch = await getDefaultBranch(octokit, owner, repo);
+
   const treeResponse = await octokit.rest.git.getTree({
     owner,
     repo,
-    tree_sha: "main",
+    tree_sha: defaultBranch,
     recursive: "1",
   });
 

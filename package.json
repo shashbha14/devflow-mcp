@@ -1,22 +1,39 @@
-
 {
   "name": "devflow-mcp",
   "version": "1.0.0",
   "description": "AI-powered GitHub developer assistant using MCP",
-  "main": "mcpServer.ts",
+  "main": "dist/mcpServer.js",
+  "bin": {
+    "devflow-mcp": "dist/mcpServer.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "start": "tsx mcpServer.ts",
+    "start": "node dist/mcpServer.js",
     "dev": "tsx watch mcpServer.ts",
+    "build": "tsc",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shashbha14/devflow-mcp.git"
   },
-  "keywords": ["github", "mcp", "ai", "developer-tools"],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "github",
+    "mcp",
+    "ai",
+    "developer-tools"
+  ],
+  "author": "Shashwati Bhattacharya",
+  "license": "MIT",
   "type": "module",
   "bugs": {
     "url": "https://github.com/shashbha14/devflow-mcp/issues"
@@ -29,7 +46,6 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@google/genai": "^3.9.0",
     "@modelcontextprotocol/server": "^2.5.0",
     "dotenv": "^18.0.10",
     "groq-sdk": "^1.6.0",
