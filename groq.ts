@@ -2,7 +2,7 @@
 import Groq from "groq-sdk";
 import dotenv from "dotenv";
 
-dotenv.config();
+dotenv.config({ debug: false });
 
 function getGroqClient() {
   const apiKey = process.env.GROQ_API_KEY;

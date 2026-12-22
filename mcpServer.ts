@@ -9,7 +9,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 
-dotenv.config();
+dotenv.config({ debug: false });
 
 const DEFAULT_OWNER = "apache";
 const DEFAULT_REPO = "airflow";

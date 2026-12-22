@@ -3,6 +3,8 @@ import type { Octokit } from "octokit";
 
 const SOURCE_EXTENSIONS = [".py", ".ts", ".js", ".java", ".sql", ".yaml", ".yml", ".cfg", ".ini"];
 
+export const CONTENT_UNAVAILABLE = "(file content could not be retrieved)";
+
 /** Fetch a repository's default branch name via the GitHub API. */
 export async function getDefaultBranch(
   octokit: Octokit,
@@ -111,10 +113,10 @@ export async function searchRepositoryCode(
         content: sourceCode.slice(0, maxCharsPerFile),
       });
     } catch {
-      // If a single blob fetch fails (e.g. file too large), skip it
+      // If a single blob fetch fails (e.g. file too large), keep path visible
       results.push({
         path: item.path,
-        content: "(file content could not be retrieved)",
+        content: CONTENT_UNAVAILABLE,
       });
     }
   }
@@ -135,20 +137,27 @@ async function fetchFileContents(
   for (const file of files) {
     if (!file.sha || !file.path) continue;
 
-    const blob = await octokit.rest.git.getBlob({
-      owner,
-      repo,
-      file_sha: file.sha,
-    });
+    try {
+      const blob = await octokit.rest.git.getBlob({
+        owner,
+        repo,
+        file_sha: file.sha,
+      });
 
-    const sourceCode = Buffer
-      .from(blob.data.content, "base64")
-      .toString("utf-8");
+      const sourceCode = Buffer
+        .from(blob.data.content, "base64")
+        .toString("utf-8");
 
-    results.push({
-      path: file.path,
-      content: sourceCode.slice(0, maxCharsPerFile),
-    });
+      results.push({
+        path: file.path,
+        content: sourceCode.slice(0, maxCharsPerFile),
+      });
+    } catch {
+      results.push({
+        path: file.path,
+        content: CONTENT_UNAVAILABLE,
+      });
+    }
   }
 
   return results;
@@ -157,6 +166,10 @@ async function fetchFileContents(
 /** Format code search results as a readable text block. */
 export function formatCodeResults(results: CodeSearchResult[]): string {
   return results
-    .map(r => `FILE: ${r.path}\n\n${r.content}`)
+    .map(r =>
+      r.content === CONTENT_UNAVAILABLE
+        ? `FILE: ${r.path}\n\n[Content unavailable — file could not be retrieved]`
+        : `FILE: ${r.path}\n\n${r.content}`
+    )
     .join("\n\n--- FILE SEPARATOR ---\n\n");
 }
