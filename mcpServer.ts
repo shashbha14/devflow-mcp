@@ -4,7 +4,7 @@ import { generatePatchProposal } from "./groq.js";
 import { analyzeWithGroq } from "./groq.js";
 import { Octokit } from "octokit";
 import { fetchOpenIssues, type GitHubIssue } from "./issueService.js";
-import { searchRepositoryFiles, searchRepositoryCode, formatCodeResults } from "./githubCodeSearch.js";
+import { searchRepositoryFiles, searchRepositoryCode, formatCodeResults, type CodeSearchResponse } from "./githubCodeSearch.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
@@ -269,7 +269,7 @@ server.registerTool(
   },
   async ({ owner, repo, keyword }) => {
     try {
-      const results = process.env.GITHUB_TOKEN
+      const { files, warning } = process.env.GITHUB_TOKEN
         ? await searchRepositoryCode(
             octokit,
             owner ?? DEFAULT_OWNER,
@@ -283,21 +283,23 @@ server.registerTool(
             keyword
           );
 
-      if (results.length === 0) {
-        return {
-          content: [{
-            type: "text" as const,
-            text: `No code matches found for "${keyword}".`,
-          }],
-        };
+      if (files.length === 0) {
+        const text = warning
+          ? `No code matches found for "${keyword}".\n\n${warning}`
+          : `No code matches found for "${keyword}".`;
+
+        return { content: [{ type: "text" as const, text }] };
       }
 
-      return {
-        content: [{
-          type: "text" as const,
-          text: formatCodeResults(results),
-        }],
-      };
+      const content: Array<{ type: "text"; text: string }> = [
+        { type: "text", text: formatCodeResults(files) },
+      ];
+
+      if (warning) {
+        content.push({ type: "text", text: warning });
+      }
+
+      return { content };
     } catch (error) {
       return {
         isError: true,
@@ -352,7 +354,7 @@ ${issue.body ?? "No description provided."}
 `;
 
       // 2. Find relevant source files
-      const codeResults = process.env.GITHUB_TOKEN
+      const { files: codeFiles, warning } = process.env.GITHUB_TOKEN
         ? await searchRepositoryCode(
             octokit,
             targetOwner,
@@ -366,28 +368,30 @@ ${issue.body ?? "No description provided."}
             file_keyword
           );
 
-      if (codeResults.length === 0) {
-        return {
-          content: [{
-            type: "text" as const,
-            text: `No source files found for keyword: ${file_keyword}`,
-          }],
-        };
+      if (codeFiles.length === 0) {
+        const text = warning
+          ? `No source files found for keyword: ${file_keyword}\n\n${warning}`
+          : `No source files found for keyword: ${file_keyword}`;
+
+        return { content: [{ type: "text" as const, text }] };
       }
 
-      // 3. Ask Groq AI to propose a fix
+      // 3. Ask Groq AI to propose a fix (warning excluded from AI context)
       const proposal = await generatePatchProposal(
         issueText,
-        formatCodeResults(codeResults),
+        formatCodeResults(codeFiles),
         `${targetOwner}/${targetRepo}`
       );
 
-      return {
-        content: [{
-          type: "text" as const,
-          text: proposal,
-        }],
-      };
+      const content: Array<{ type: "text"; text: string }> = [
+        { type: "text", text: proposal },
+      ];
+
+      if (warning) {
+        content.push({ type: "text", text: warning });
+      }
+
+      return { content };
     } catch (error) {
       return {
         isError: true,

@@ -20,6 +20,11 @@ export type CodeSearchResult = {
   content: string;
 };
 
+export type CodeSearchResponse = {
+  files: CodeSearchResult[];
+  warning?: string | undefined;
+};
+
 /**
  * Search a GitHub repository's file tree by path keyword,
  * then fetch and decode the matching source files.
@@ -34,7 +39,7 @@ export async function searchRepositoryFiles(
   keyword: string,
   maxFiles = 5,
   maxCharsPerFile = 8000
-): Promise<CodeSearchResult[]> {
+): Promise<CodeSearchResponse> {
   const defaultBranch = await getDefaultBranch(octokit, owner, repo);
 
   const treeResponse = await octokit.rest.git.getTree({
@@ -55,18 +60,14 @@ export async function searchRepositoryFiles(
     )
     .slice(0, maxFiles);
 
-  const results = await fetchFileContents(octokit, owner, repo, matchingFiles, maxCharsPerFile);
+  const files = await fetchFileContents(octokit, owner, repo, matchingFiles, maxCharsPerFile);
 
-  if (treeResponse.data.truncated) {
-    results.push({
-      path: "(search notice)",
-      content:
-        "Warning: The repository file tree was too large to retrieve completely. " +
-        "These results may be incomplete. Use authenticated code search (GITHUB_TOKEN) for full coverage.",
-    });
-  }
+  const warning = treeResponse.data.truncated
+    ? "Warning: The repository file tree was too large to retrieve completely. " +
+      "These results may be incomplete. Use authenticated code search (GITHUB_TOKEN) for full coverage."
+    : undefined;
 
-  return results;
+  return { files, warning };
 }
 
 /**
@@ -84,7 +85,7 @@ export async function searchRepositoryCode(
   query: string,
   maxFiles = 5,
   maxCharsPerFile = 8000
-): Promise<CodeSearchResult[]> {
+): Promise<CodeSearchResponse> {
   const searchQuery = `${query} repo:${owner}/${repo}`;
 
   const response = await octokit.rest.search.code({
@@ -92,7 +93,7 @@ export async function searchRepositoryCode(
     per_page: maxFiles,
   });
 
-  const results: CodeSearchResult[] = [];
+  const files: CodeSearchResult[] = [];
 
   for (const item of response.data.items) {
     if (!item.sha || !item.path) continue;
@@ -108,20 +109,20 @@ export async function searchRepositoryCode(
         .from(blob.data.content, "base64")
         .toString("utf-8");
 
-      results.push({
+      files.push({
         path: item.path,
         content: sourceCode.slice(0, maxCharsPerFile),
       });
     } catch {
       // If a single blob fetch fails (e.g. file too large), keep path visible
-      results.push({
+      files.push({
         path: item.path,
         content: CONTENT_UNAVAILABLE,
       });
     }
   }
 
-  return results;
+  return { files };
 }
 
 /** Fetch and decode blob contents for a list of tree items. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatCodeResults, CONTENT_UNAVAILABLE, type CodeSearchResult } from "./githubCodeSearch.js";
+import { formatCodeResults, CONTENT_UNAVAILABLE, type CodeSearchResult, type CodeSearchResponse } from "./githubCodeSearch.js";
 
 describe("formatCodeResults", () => {
   it("should format results with file path and content", () => {
@@ -47,5 +47,50 @@ describe("formatCodeResults", () => {
     const output = formatCodeResults(results);
 
     expect(output).toContain("--- FILE SEPARATOR ---");
+  });
+});
+
+describe("CodeSearchResponse warning separation", () => {
+  it("should keep warning separate from file results", () => {
+    const response: CodeSearchResponse = {
+      files: [{ path: "src/main.ts", content: "code here" }],
+      warning: "Results may be incomplete.",
+    };
+
+    const formatted = formatCodeResults(response.files);
+
+    expect(formatted).toContain("code here");
+    expect(formatted).not.toContain("incomplete");
+    expect(response.warning).toBe("Results may be incomplete.");
+  });
+
+  it("should allow warning without any file results", () => {
+    const response: CodeSearchResponse = {
+      files: [],
+      warning: "Tree was truncated.",
+    };
+
+    expect(response.files).toHaveLength(0);
+    expect(response.warning).toBe("Tree was truncated.");
+  });
+
+  it("should omit warning when tree is not truncated", () => {
+    const response: CodeSearchResponse = {
+      files: [{ path: "a.ts", content: "ok" }],
+    };
+
+    expect(response.warning).toBeUndefined();
+  });
+
+  it("should not include warning text in formatCodeResults output", () => {
+    const response: CodeSearchResponse = {
+      files: [{ path: "a.ts", content: "real code" }],
+      warning: "Truncated tree warning",
+    };
+
+    const formatted = formatCodeResults(response.files);
+
+    expect(formatted).not.toContain("Truncated");
+    expect(formatted).toContain("real code");
   });
 });
