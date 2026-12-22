@@ -378,7 +378,8 @@ ${issue.body ?? "No description provided."}
       // 3. Ask Groq AI to propose a fix
       const proposal = await generatePatchProposal(
         issueText,
-        formatCodeResults(codeResults)
+        formatCodeResults(codeResults),
+        `${targetOwner}/${targetRepo}`
       );
 
       return {

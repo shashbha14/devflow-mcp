@@ -48,16 +48,21 @@ Explain:
 
 export async function generatePatchProposal(
   issueText: string,
-  codeContext: string
+  codeContext: string,
+  repoFullName = ""
 ) {
   const groq = getGroqClient();
+
+  const repoContext = repoFullName
+    ? `contributing to the ${repoFullName} repository`
+    : "analyzing an open-source repository";
 
   const response = await groq.chat.completions.create({
     model: "openai/gpt-oss-20b",
     messages: [
       {
         role: "system",
-        content: `You are a senior software engineer contributing to Apache Airflow.
+        content: `You are a senior software engineer ${repoContext}.
 Analyze the issue and supplied source code.
 Never invent files, functions, or APIs.
 If the context is insufficient, clearly say so.

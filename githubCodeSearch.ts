@@ -53,7 +53,18 @@ export async function searchRepositoryFiles(
     )
     .slice(0, maxFiles);
 
-  return fetchFileContents(octokit, owner, repo, matchingFiles, maxCharsPerFile);
+  const results = await fetchFileContents(octokit, owner, repo, matchingFiles, maxCharsPerFile);
+
+  if (treeResponse.data.truncated) {
+    results.push({
+      path: "(search notice)",
+      content:
+        "Warning: The repository file tree was too large to retrieve completely. " +
+        "These results may be incomplete. Use authenticated code search (GITHUB_TOKEN) for full coverage.",
+    });
+  }
+
+  return results;
 }
 
 /**

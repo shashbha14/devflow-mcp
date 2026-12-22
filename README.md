@@ -120,7 +120,7 @@ Create a `.env` file in the project root:
 GROQ_API_KEY=your_groq_api_key
 
 # Optional: enables authenticated GitHub code search
-GITHUB_TOKEN=your_github_token
+# GITHUB_TOKEN=your_github_token
 ```
 
 Get a Groq API key from [Groq Console](https://console.groq.com/keys).
